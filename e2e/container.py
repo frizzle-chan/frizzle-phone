@@ -30,11 +30,13 @@ that receives the full container logs.
 from __future__ import annotations
 
 import atexit
+import functools
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -546,7 +548,9 @@ class Harness:
         self.discord = discord or FakeDiscord()
         try:
             self.ca = ThrowawayCA(Path(self._directory.name))
-            self.discord.start(ssl_context=self.ca.server_context(DISCORD_HOSTS))
+            self.discord.start(
+                host=bind_host(), ssl_context=self.ca.server_context(DISCORD_HOSTS)
+            )
             self.sandbox = Sandbox(
                 discord_port=self.discord.port,
                 ca=self.ca,
@@ -586,9 +590,28 @@ class Harness:
         self._directory.cleanup()
 
 
+@functools.cache
 def bind_host() -> str:
-    """Where a server in the test process must listen to be a HostService."""
-    return "127.0.0.1" if sys.platform == "darwin" else "0.0.0.0"
+    """Where a server in the test process must listen to be a HostService.
+
+    On Linux that is the address by which containers know this machine, so that
+    nothing else on its networks can reach the server.
+    """
+    if sys.platform == "darwin":
+        return "127.0.0.1"
+    address = Runtime.detect()(
+        *("run", "--rm", "--add-host", "e2e-host:host-gateway", GATE_IMAGE),
+        *("python3", "-I", "-c"),
+        "import socket; print(socket.gethostbyname('e2e-host'))",
+    )
+    try:
+        socket.create_server((address, 0)).close()
+    except OSError as error:
+        raise ContainerError(
+            f"containers reach this machine as {address}, which it can't listen on "
+            f"({error}); rootless podman on Linux does that, docker doesn't"
+        ) from error
+    return address
 
 
 def _mountable() -> str | None:

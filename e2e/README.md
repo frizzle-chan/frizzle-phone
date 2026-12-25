@@ -10,7 +10,7 @@ reason if something is wrong.
     e2e/run frizzle-phone:dev
     e2e/run <image> -k beeps      # further arguments go to pytest
 
-Needs docker or podman, no secrets, and about 4 minutes. It runs the app without
+Needs docker (or podman, on a Mac), no secrets, and about 4 minutes. It runs the app without
 internet access, next to a software phone, a fake Discord and a fake Discord voice
 server. The phone dials the recordings and a voice channel, and what each end hears is
 checked: headers, pace, pitch, and that no sound is missing. Voice is encrypted as on
