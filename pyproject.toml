@@ -10,7 +10,7 @@ dependencies = [
     "aiosqlite>=0.22.1",
     # discord.py 2.7.1 never installs davey 0.2's keys, so voice goes silent. Uncap
     # when a release has https://github.com/Rapptz/discord.py/pull/10548.
-    "davey>=0.1.7,<0.2",
+    "davey>=0.1.7,<0.3",
     "discord-py[voice]>=2.7.1",
     "prometheus-client>=0.27.0",
     "python-dotenv>=1.2.4",
