@@ -3,16 +3,18 @@ name = "frizzle-phone"
 version = "1.0.0"
 description = ""
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.15"
 dependencies = [
-    "aiohttp>=3.11",
+    "aiohttp>=3.14.5",
     "aiohttp-jinja2>=1.6",
-    "aiosqlite>=0.20.0",
-    "davey>=0.1.6",
-    "discord-py[voice]>=2.7.0",
-    "prometheus-client>=0.21",
-    "python-dotenv>=1.2.1",
-    "soxr>=1.1.0",
+    "aiosqlite>=0.22.1",
+    # discord.py 2.7.1 never installs davey 0.2's keys, so voice goes silent. Uncap
+    # when a release has https://github.com/Rapptz/discord.py/pull/10548.
+    "davey>=0.1.7,<0.2",
+    "discord-py[voice]>=2.7.1",
+    "prometheus-client>=0.27.0",
+    "python-dotenv>=1.2.4",
+    "soxr>=1.2.0",
 ]
 
 [project.scripts]
@@ -26,32 +28,51 @@ build-backend = "hatchling.build"
 packages = ["src/frizzle_phone"]
 
 [dependency-groups]
+# Bazel makes one virtual environment per group. This one is what ships.
+runtime = ["frizzle-phone"]
 dev = [
-    "lefthook>=2.0.13",
-    "pytest>=9.1.1",
-    "pytest-asyncio>=0.24",
+    { include-group = "runtime" },
+    "hatchling>=1.30",
+    "lefthook>=2.3.3",
+    "packaging>=26.4",
+    "pip>=26.3",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
-    "ruff>=0.14.10",
-    "ty>=0.0.8",
-    "vulture>=2.14",
-    "pytest-regressions>=2.5",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+    "vulture>=2.16",
+    "pytest-regressions>=3.1.1",
 ]
 
+[tool.uv]
+# Dependency cooldown: don't resolve to releases less than 24 hours old.
+exclude-newer = "24 hours"
+# Below the pinned 0.14.0 because Dependabot ships an older uv (0.13.7).
+required-version = ">=0.13.5"
+
 [tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
 python_files = ["test_*.py", "*_unit_test.py"]
-addopts = "--cov=frizzle_phone --cov-report=term-missing:skip-covered --cov-report=xml"
+addopts = "--ignore=e2e --cov=frizzle_phone --cov-report=term-missing:skip-covered --cov-report=xml"
 
 [tool.coverage.run]
 source = ["frizzle_phone"]
 branch = true
+# Bazel keeps what a test writes to $TEST_UNDECLARED_OUTPUTS_DIR.
+data_file = "${TEST_UNDECLARED_OUTPUTS_DIR-.}/.coverage"
 omit = ["*_unit_test.py"]
 
 [tool.coverage.report]
 show_missing = true
 skip_empty = true
 
+[tool.coverage.xml]
+output = "${TEST_UNDECLARED_OUTPUTS_DIR-.}/coverage.xml"
+
 [tool.ty.src]
-exclude = ["vulture_whitelist.py"]
+# e2e/ is a project of its own, with its own dependencies.
+exclude = ["vulture_whitelist.py", "e2e/"]
 
 [tool.vulture]
 paths = ["src/frizzle_phone/", "tests/", "vulture_whitelist.py"]

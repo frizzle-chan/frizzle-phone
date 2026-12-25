@@ -218,8 +218,8 @@ class SipServer(asyncio.DatagramProtocol):
             "NOTIFY": self._handle_noop_200,
         }
 
-    def connection_made(self, transport: asyncio.BaseTransport) -> None:
-        self._transport = transport  # type: ignore[assignment]
+    def connection_made(self, transport: asyncio.DatagramTransport) -> None:
+        self._transport = transport
         logger.info("SIP server listening")
 
     def connection_lost(self, exc: Exception | None) -> None:
@@ -395,9 +395,10 @@ class SipServer(asyncio.DatagramProtocol):
         if old_txn is not None:
             old_txn.terminate()
         loop = asyncio.get_running_loop()
+        assert self._transport is not None
         txn = InviteServerTxn(
             branch=branch,
-            transport=self._transport,  # type: ignore[arg-type]
+            transport=self._transport,
             loop=loop,
             on_timeout=lambda: loop.call_soon(self._send_bye, call),
             on_terminated=self._remove_txn,

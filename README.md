@@ -26,3 +26,18 @@ https://github.com/user-attachments/assets/cea1d4cc-ff2c-44a8-afed-1600c8baabb2
 
 Right now frizzle-phone is optimized for my Cisco 7970G running 9.x SIP firmware negotiating G.711 μ-law.
 But it should work for most SIP (RFC 3261) based phones. If it doesn't work with your phone, open an issue!
+
+## Development
+
+[Bazel](https://bazel.build/) tests everything and builds the container image. It and [uv](https://docs.astral.sh/uv/) are pinned in `aqua.yaml`; `aqua install` ([aqua](https://aquaproj.github.io/)) installs them.
+On a Mac, Bazel also needs Xcode's command line tools.
+
+```sh
+bazel test //...          # pytest, ruff, ty, vulture, the wheel, davey
+bazel run //:image.load   # the image, into docker or podman as frizzle-phone:dev
+e2e/run frizzle-phone:dev # calls that image, next to a fake Discord
+uv run pytest -k agc      # the quick way, without Bazel
+```
+
+Dependencies live in `pyproject.toml` and `uv.lock`: edit them with `uv add` and `uv lock --upgrade`, and Bazel follows.
+[CLAUDE.md](CLAUDE.md) has the details, and [e2e/README.md](e2e/README.md) those of the end-to-end tests: what they cover, what they don't, and `e2e/verify-live`, which checks a deployment with a real call.

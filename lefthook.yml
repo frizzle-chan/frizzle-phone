@@ -22,6 +22,7 @@ pre-commit:
 
     - name: ty check
       glob: "*.py"
+      exclude: "e2e/**"
       run: uv run ty check {staged_files}
 
     - name: vulture check
@@ -33,12 +34,21 @@ pre-commit:
         - "*.md"
         - "LICENSE"
         - ".gitignore"
-        - ".dockerignore"
-        - "Dockerfile"
         - ".editorconfig"
         - ".env.example"
         - ".github/**"
         - ".devcontainer/**"
         - ".vscode/**"
         - "lefthook.yml"
+        - "*.bazel"
+        - ".bazel*"
+        - "MODULE.bazel.lock"
+        - "aqua*"
+        - "third_party/**"
+        - "tools/**"
+        - "e2e/**"
       run: uv run pytest
+
+    - name: end-to-end tests' own checks
+      glob: "e2e/**"
+      run: e2e/check

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Test an image end to end against a fake Discord; needs docker or podman, and uv.
+#   e2e/run <image> [--expect-sha SHA] [--baseline IMAGE] [pytest arguments]
+#     --expect-sha SHA   the commit that the image must be built from
+#     --baseline IMAGE   also upgrade from this image, such as the deployed one
+set -euo pipefail
+
+usage() { sed -n '2,5s/^# //p' "$0" >&2; exit 2; }
+
+here=$(cd "$(dirname "$0")" && pwd)
+[[ $# -ge 1 && -n $1 && $1 != -* ]] || usage
+export E2E_IMAGE=$1
+shift
+args=()
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --expect-sha)
+      # An empty one, as "$(git rev-parse HEAD)" gives outside a checkout, is an error.
+      [[ ${2:-} =~ ^[0-9a-f]{7,40}$ ]] || { echo "--expect-sha takes 7 to 40 hex digits" >&2; exit 2; }
+      export E2E_EXPECT_SHA=$2
+      shift 2
+      ;;
+    --baseline)
+      [[ -n ${2:-} ]] || { echo "--baseline takes an image" >&2; exit 2; }
+      export E2E_BASELINE=$2
+      shift 2
+      ;;
+    *)
+      args+=("$1")
+      shift
+      ;;
+  esac
+done
+
+# Relays between the containers and this machine, and runs the phone. Pinned here
+# because tools/ci/check-cooldown.py does not look into Python files.
+export E2E_GATE_IMAGE=${E2E_GATE_IMAGE:-docker.io/library/python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b}
+
+exec uv run --project "$here" --locked --no-dev -- \
+  pytest -c "$here/pyproject.toml" "$here" ${args[@]+"${args[@]}"}

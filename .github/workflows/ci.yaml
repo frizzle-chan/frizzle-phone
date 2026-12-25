@@ -1,48 +1,263 @@
 name: CI
 
+on:
+  # No path filter: a required check that never runs blocks the pull request.
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
 permissions:
   contents: read
 
-on:
-  push:
-    branches: [main]
-  pull_request:
+defaults:
+  run:
+    shell: bash # with pipefail, unlike the default
 
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+# Branch rules require the checks verify, packaging, build (...) and
+# smoke-test (...), as named here. The last two come from the matrix values.
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
+        with:
+          cache: linux-amd64
+          cache-save: ${{ github.event_name != 'pull_request' }}
 
-      - name: Run lint
-        run: uv run ruff check .
+      - name: uv.lock matches pyproject.toml
+        run: uv lock --check
 
-      - name: Run format check
-        run: uv run ruff format --check .
+      - name: Build and test
+        run: bazel test --lockfile_mode=error //...
 
-      - name: Run type check
-        run: uv run ty check
+      - name: Check the end-to-end tests themselves
+        run: e2e/check
 
-      - name: Run dead code check
-        run: uv run vulture
-
-      - name: Run tests
-        run: uv run pytest
+      - name: Get the coverage report
+        run: |
+          reports=("$(bazel info output_path)"/*/testlogs/pytest/test.outputs/coverage.xml)
+          sed -E 's#(filename=")[^"]*/src/frizzle_phone/#\1src/frizzle_phone/#' "${reports[0]}" > coverage.xml
+          grep -c 'filename="src/frizzle_phone/' coverage.xml
 
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@671740ac38dd9b0130fbe1cec585b89eea48d3de # v5
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
+          files: coverage.xml
+          disable_search: true
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  # What a developer uses: uv's environment, and the wheel that it builds.
   packaging:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install uv (aqua.yaml)
+        uses: aquaproj/aqua-installer@966f80266c2191b1b85ff936343ebb7b6d5b9ac1 # v4.2.1
+        with:
+          aqua_version: v2.66.7
+
       - name: Run packaging test
+        run: uv run --locked scripts/packaging_test.py
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Prepare platform pair
+        id: platform
+        run: echo "pair=${platform//\//-}" >> "$GITHUB_OUTPUT"
+        env:
+          platform: ${{ matrix.platform }}
+
+      - uses: ./.github/actions/setup
+        with:
+          cache: ${{ steps.platform.outputs.pair }}
+          # verify saves the other one
+          cache-save: ${{ github.event_name != 'pull_request' && matrix.platform == 'linux/arm64' }}
+
+      # The platform that production runs on; verify covers amd64.
+      - name: Build and test
+        if: matrix.platform == 'linux/arm64'
+        run: bazel test --lockfile_mode=error //...
+
+      # Both platforms' images come from the amd64 machine, as in "publish".
+      # Built elsewhere they work the same but aren't the same bytes: compiled
+      # Python files name Bazel's output directory, which names the machine's CPU.
+      - name: Build the image for arm64 and amd64
+        if: matrix.platform == 'linux/amd64'
         run: |
-          docker run --rm -v "${{ github.workspace }}:/src:ro" \
-            python:3.13-slim bash /src/scripts/packaging-test.sh
+          for arch in amd64 arm64; do
+              mkdir -p "/tmp/linux-$arch"
+              tools/ci/export-image.sh "$arch" frizzle-phone:smoke "/tmp/linux-$arch/smoke-image.tar" \
+                  --config=release --lockfile_mode=error | tee /tmp/digest
+          done
+
+      - name: Upload amd64 smoke test image
+        if: matrix.platform == 'linux/amd64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-image-linux-amd64
+          path: /tmp/linux-amd64/smoke-image.tar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload arm64 smoke test image
+        if: matrix.platform == 'linux/amd64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-image-linux-arm64
+          path: /tmp/linux-arm64/smoke-image.tar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload digest
+        if: matrix.platform == 'linux/amd64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-digest
+          path: /tmp/digest
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Build the devcontainer
+        if: github.event_name == 'pull_request'
+        run: docker build -f .devcontainer/Dockerfile .
+
+  smoke-test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-amd64
+            runner: ubuntu-latest
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv (aqua.yaml)
+        uses: aquaproj/aqua-installer@966f80266c2191b1b85ff936343ebb7b6d5b9ac1 # v4.2.1
+        with:
+          aqua_version: v2.66.7
+
+      - name: Download smoke test image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: smoke-image-${{ matrix.platform }}
+          path: /tmp
+
+      - name: Load image
+        run: docker load -i /tmp/smoke-image.tar
+
+      - name: Check the image's parts
+        run: tools/ci/smoke-image.sh frizzle-phone:smoke
+
+      # Against a fake Discord, so without secrets. HEAD is what "build" stamped
+      # into the image: for a pull request, the merge commit in github.sha.
+      # The baseline is the last published image, so usually the deployed one.
+      - name: End-to-end test
+        env:
+          E2E_ARTIFACTS: ${{ runner.temp }}/e2e
+        run: |
+          e2e/run frizzle-phone:smoke -v --expect-sha "$(git rev-parse HEAD)" \
+              --baseline ghcr.io/frizzle-chan/frizzle-phone:main
+
+      # No private data: everything in the logs comes from the fake Discord.
+      - name: Upload the logs and recordings
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ matrix.platform }}
+          path: ${{ runner.temp }}/e2e
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: [verify, packaging, build, smoke-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup
+        with:
+          cache: linux-amd64
+
+      - name: Download the digest of the tested image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-digest
+          path: /tmp/tested
+
+      - name: Build the image, the same as was tested
+        run: |
+          tools/ci/export-image.sh amd64 unused /dev/null --config=release --lockfile_mode=error > /tmp/digest
+          diff /tmp/tested/digest /tmp/digest
+
+      - name: Choose the tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+            # Immutable, sortable tag (<UTC commit time>-<short sha>) for automatic
+            # deployment; only for the default branch.
+            type=raw,value={{commit_date 'YYYYMMDDHHmmss'}}-{{sha}},enable={{is_default_branch}}
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          args=()
+          while read -r image; do args+=(--tag "${image##*:}"); done <<< "$TAGS"
+          bazel run --config=release --lockfile_mode=error //:image.push -- "${args[@]}"
+
+      - name: Inspect image
+        run: docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"

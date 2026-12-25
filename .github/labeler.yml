@@ -13,7 +13,7 @@ documentation:
 
 ci:
   - changed-files:
-    - any-glob-to-any-file: ['.github/**', 'Dockerfile', 'justfile', '.devcontainer/**']
+    - any-glob-to-any-file: ['.github/**', '**/BUILD.bazel', 'MODULE.bazel*', '.bazel*', 'third_party/**', 'tools/**', 'e2e/**', 'justfile', '.devcontainer/**']
 
 sip:
   - changed-files:

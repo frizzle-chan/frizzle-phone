@@ -3,6 +3,26 @@ _run := if path_exists("/.dockerenv") == "true" { "" } else { "devcontainer exec
 
 default: lint format types vulture test
 
+# What CI runs: all tests and checks, and the image builds
+ci:
+    bazel test //...
+
+# Build the production image and load it into docker or podman as frizzle-phone:dev (host only)
+image:
+    bazel run //:image.load
+
+# Try that image: opus, davey, PyNaCl, user, signals (host only)
+smoke-image:
+    tools/ci/smoke-image.sh
+
+# Call that image, against a fake Discord (host only)
+e2e *args:
+    e2e/run frizzle-phone:dev {{args}}
+
+# Check the end-to-end tests themselves
+e2e-check:
+    e2e/check
+
 test:
     {{_run}} uv run pytest
 
