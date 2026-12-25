@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Check the deployed app, from its own network, with one short real phone call.
+#   e2e/verify-live [--expect-sha SHA] [--wait MIN]
+# Where the app and its cluster are is in verify-live.local.env; see README.md.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+settings=$here/verify-live.local.env
+if [[ -f $settings ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "$settings"
+  set +a
+fi
+exec uv run --project "$here" --locked --no-dev -- python "$here/live.py" "$@"

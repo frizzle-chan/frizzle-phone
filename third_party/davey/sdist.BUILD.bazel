@@ -1,0 +1,60 @@
+# davey's sdist (@davey_sdist in MODULE.bazel): the Rust library and the Python
+# extension module on top of it, as the Cargo.toml files in there describe them.
+load("@davey_crates//:defs.bzl", "aliases", "all_crate_deps")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_shared_library")
+
+rust_library(
+    name = "davey_rs",
+    srcs = glob(["davey/src/**/*.rs"]),
+    aliases = aliases(package_name = "davey"),
+    crate_features = ["pyo3"],
+    crate_name = "davey",
+    edition = "2024",
+    proc_macro_deps = all_crate_deps(
+        package_name = "davey",
+        proc_macro = True,
+    ),
+    deps = all_crate_deps(
+        package_name = "davey",
+        normal = True,
+    ),
+)
+
+rust_shared_library(
+    name = "extension",
+    srcs = glob(["davey-python/src/**/*.rs"]),
+    crate_name = "davey_python",
+    edition = "2021",
+    # Python provides its own symbols when it loads the module.
+    rustc_flags = select({
+        "@platforms//os:macos": [
+            "-Clink-arg=-undefined",
+            "-Clink-arg=dynamic_lookup",
+        ],
+        "//conditions:default": [],
+    }),
+    version = "0.1.7",
+    visibility = ["//visibility:public"],
+    deps = [":davey_rs"] + all_crate_deps(
+        package_name = "davey-python",
+        normal = True,
+    ),
+)
+
+filegroup(
+    name = "python_tests",
+    srcs = glob(["davey-python/test/*.py"]),
+    visibility = ["//visibility:public"],
+)
+
+exports_files(
+    [
+        "Cargo.lock",
+        "Cargo.toml",
+        "PKG-INFO",
+        "davey-python/Cargo.toml",
+        "davey-python/davey.pyi",
+        "davey/Cargo.toml",
+    ],
+    visibility = ["//visibility:public"],
+)

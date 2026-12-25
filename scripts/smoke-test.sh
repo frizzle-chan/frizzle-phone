@@ -23,6 +23,13 @@ while ! curl -sf "${BASE_URL}/" >/dev/null 2>&1; do
 done
 echo "Web server is up."
 
+# The POST below replaces every extension, so refuse an app that is in use.
+page=$(curl -sf "${BASE_URL}/")
+if grep -qE 'name="(audio|discord)_[^"]*" value="[^"]+"' <<<"$page"; then
+  echo "ERROR: ${BASE_URL} already has extensions. Only a throwaway app may be tested."
+  exit 2
+fi
+
 # ── Web checks ───────────────────────────────────────────────────────
 echo ""
 echo "=== Web checks ==="

@@ -49,7 +49,7 @@ class InviteServerTxn:
         branch: str,
         transport: asyncio.DatagramTransport,
         loop: asyncio.AbstractEventLoop,
-        on_timeout: Callable[[], None],
+        on_timeout: Callable[[], object],
         on_terminated: Callable[[str], None],
     ) -> None:
         self.branch = branch

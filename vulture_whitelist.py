@@ -35,3 +35,6 @@ _.__bool__  # type: ignore[name-defined]
 
 # BridgeableVoiceClient.disconnect(*, force) — protocol/test-double keyword arg
 force  # type: ignore[name-defined]
+
+# DaveSession.decrypt — protocol positional arg
+media_type  # type: ignore[name-defined]

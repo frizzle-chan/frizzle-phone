@@ -1,0 +1,130 @@
+"""frizzle-phone: the server, its tests and its container image (see README.md)."""
+
+module(name = "frizzle_phone")
+
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "bazel_lib", version = "3.9.0")
+bazel_dep(name = "tar.bzl", version = "0.10.10")
+bazel_dep(name = "rules_oci", version = "2.3.5")
+bazel_dep(name = "rules_apko", version = "1.5.63")
+bazel_dep(name = "aspect_rules_py", version = "1.13.0")
+single_version_override(
+    module_name = "aspect_rules_py",
+    patch_strip = 1,
+    # Python 3.15 prints a line at every start without it. Fixed in rules_py 2.0.
+    patches = ["//tools/bazel/patches:rules_py_uv_project_import.patch"],
+)
+
+# For davey (third_party/davey)
+bazel_dep(name = "rules_rust", version = "0.76.2")
+bazel_dep(name = "llvm", version = "0.8.28")
+
+# --- Python: hermetic interpreters (python-build-standalone) and the uv.lock hub ---
+interpreters = use_extension("@aspect_rules_py//py/unstable:extension.bzl", "python_interpreters")
+
+# The release that has CPython 3.15.3 (keep the minor version in step with
+# .python-version). rules_py's own default is an older release.
+interpreters.configure(releases = ["20261215"])
+interpreters.toolchain(
+    is_default = True,
+    python_version = "3.15",
+)
+use_repo(interpreters, "python_interpreters")
+
+register_toolchains(
+    # Images get the stripped builds (the default ones carry debug symbols);
+    # registered first, so they win for Linux targets.
+    "@python_interpreters//:python_3_15_aarch64_unknown_linux_gnu_install_only_stripped",
+    "@python_interpreters//:python_3_15_x86_64_unknown_linux_gnu_install_only_stripped",
+    "@python_interpreters//:all",
+)
+
+uv = use_extension("@aspect_rules_py//uv/unstable:extension.bzl", "uv")
+uv.declare_hub(hub_name = "pypi")
+uv.project(
+    # Every locked package but davey ships wheels for darwin/arm64 and linux
+    # arm64/amd64, so rules_py builds no sdist and no build tools need locking.
+    default_build_dependencies = [],
+    hub_name = "pypi",
+    lock = "//:uv.lock",
+    pyproject = "//:pyproject.toml",
+)
+uv.override_package(
+    name = "davey",
+    lock = "//:uv.lock",
+    target = "//third_party/davey",
+)
+use_repo(uv, "pypi")
+
+# --- davey (third_party/davey): Rust, built from the sdist that uv.lock has ---
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "davey_sdist",
+    build_file = "//third_party/davey:sdist.BUILD.bazel",
+    patch_strip = 1,
+    patches = ["//third_party/davey:cargo_lock.patch"],
+    sha256 = "0dac68c6baa1cbfd1048b87526d29c9184feb7d8175f5dc241df348c4307a8c0",
+    strip_prefix = "davey-0.1.7",
+    url = "https://files.pythonhosted.org/packages/ad/b4/13d35c50f6ca6243518dab407ee5c8aa0ceb91a3510b6c24f2eda17e91f4/davey-0.1.7.tar.gz",
+)
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    extra_target_triples = [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ],
+    versions = ["1.100.1"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
+
+# The crates in the sdist's own Cargo.lock.
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+crate.from_cargo(
+    name = "davey_crates",
+    cargo_lockfile = "@davey_sdist//:Cargo.lock",
+    manifests = ["@davey_sdist//:Cargo.toml"],
+    supported_platform_triples = [
+        "aarch64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ],
+)
+crate.annotation(
+    build_script_env = {
+        # Build an extension module for this Python without having one to ask.
+        "PYO3_BUILD_EXTENSION_MODULE": "1",
+        "PYO3_CROSS_PYTHON_VERSION": "3.15",
+        "PYO3_NO_PYTHON": "1",
+    },
+    crate = "pyo3-ffi",
+    repositories = ["davey_crates"],
+)
+use_repo(crate, "davey_crates")
+
+# A linker for Linux from any machine, with no need of a system's libraries.
+# Only for Linux: on a Mac, Mac code is built with Xcode's compiler.
+cc = use_extension("@llvm//extensions:toolchain.bzl", "toolchain")
+cc.exec(arch = "aarch64", os = "macos")
+cc.exec(arch = "aarch64", os = "linux")
+cc.exec(arch = "x86_64", os = "linux")
+cc.target(arch = "aarch64", os = "linux")
+cc.target(arch = "x86_64", os = "linux")
+use_repo(cc, "llvm_toolchains")
+
+register_toolchains("@llvm_toolchains//:all")
+
+# --- Container image (tools/bazel/image.bzl) ---
+# The base is built by apko from Chainguard's Wolfi packages, pinned in
+# apko.lock.json; tools/ci/refresh-wolfi-locks.sh updates it.
+apk = use_extension("@rules_apko//apko:extensions.bzl", "apko")
+apk.translate_lock(
+    name = "python_base",
+    lock = "//tools/images/python:apko.lock.json",
+)
+use_repo(apk, "python_base")

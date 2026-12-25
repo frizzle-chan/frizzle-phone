@@ -108,6 +108,8 @@ discord.py (PR #10300, using `davey`) handles DAVE transitions internally:
 | Upgrade from downgrade | `set_passthrough_mode(True, 10)` |
 | Execute transition (op 22) | Processes commit, derives new key ratchets |
 
+**davey must stay below 0.2 with discord.py 2.7.1.** Since [davey 0.2.0](https://github.com/Snazzah/davey/wiki/Migrating-to-0.2.0) `process_commit()` and `process_welcome()` no longer install the new keys; the caller has to call `prepare_transition()` and `execute_transition()`, which discord.py 2.7.1 doesn't, so voice goes silent. [discord.py PR #10548](https://github.com/Rapptz/discord.py/pull/10548) adds the calls.
+
 discord.py does **not** expose DAVE session management to library consumers. It manages all transitions internally via `VoiceConnectionState` and `DiscordVoiceWebSocket`.
 
 ## Ecosystem DAVE Support

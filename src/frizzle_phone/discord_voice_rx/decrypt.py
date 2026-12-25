@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol
 
 import nacl.secret
 
@@ -11,6 +11,14 @@ log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from .rtp import RtpPacket
+
+
+class DaveSession(Protocol):
+    """The part of davey.DaveSession used here; a source-built davey has no stubs."""
+
+    @property
+    def ready(self) -> bool: ...
+    def decrypt(self, user_id: int, media_type: Any, packet: bytes, /) -> bytes: ...
 
 
 class PacketDecryptor:
@@ -95,7 +103,7 @@ _dave_fail_state: dict[str, float | int] = {"next_log": 0.0, "suppressed": 0}
 
 def dave_decrypt(
     *,
-    dave_session: object | None,
+    dave_session: DaveSession | None,
     ssrc_to_id: dict[int, int],
     ssrc: int,
     transport_decrypted: bytes,
@@ -106,13 +114,13 @@ def dave_decrypt(
     caller to use packet-loss concealment instead of feeding encrypted
     bytes to the Opus decoder.
     """
-    if dave_session is None or not dave_session.ready:  # type: ignore[union-attr]
+    if dave_session is None or not dave_session.ready:
         return transport_decrypted
     uid = ssrc_to_id.get(ssrc)
     if uid is None:
         return transport_decrypted
     try:
-        return dave_session.decrypt(uid, _davey().MediaType.audio, transport_decrypted)  # type: ignore[union-attr]
+        return dave_session.decrypt(uid, _davey().MediaType.audio, transport_decrypted)
     except Exception as exc:
         _log_dave_failure(uid, exc, transport_decrypted)
         return None

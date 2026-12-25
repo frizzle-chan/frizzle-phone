@@ -6,12 +6,22 @@ Discord bot using discord.py with aiosqlite/SQLite for persistence.
 
 - `src/frizzle_phone/` - main package source
 - `tests/` - test files (`test_*.py` and `*_unit_test.py` patterns)
+- `e2e/` - tests of the finished image and of the deployment, a uv project of its own ([README](e2e/README.md))
 - `src/frizzle_phone/migrations/` - SQL migration files (SQLite-compatible)
 - `src/frizzle_phone/__main__.py` - entrypoint (`frizzle-phone` console script / `python -m frizzle_phone`)
 
 ## Development
 
-Package manager: **uv** (not pip). Always use `uv run` to execute tools.
+Package manager: **uv** (not pip). Use `uv run` for quick runs of a tool. **Bazel** is what CI runs: `bazel test //...` has the same tests and checks, and `//:image` is the production image.
+
+- uv and Bazel's launcher are pinned in `aqua.yaml` only — after a bump, run `aqua update-checksum`. Bazel itself: `.bazelversion`; its modules: `MODULE.bazel`
+- Bazel reads `uv.lock`. A package that the code imports also goes in `deps` in `BUILD.bazel`, and a new data file in `src/` or `tests/` must match a `glob` there
+- Python is pinned in `.python-version`, `e2e/.python-version` and `MODULE.bazel` — bump them together
+- Nothing less than 24 hours old: `tools/ci/check-cooldown.py` checks every pin
+- `[tool.uv] exclude-newer` keeps releases less than 24 hours old out of `uv.lock`. For an urgent fix, exempt that one package with `exclude-newer-package`
+- Upgrade dependencies with `uv lock --upgrade`
+- `davey` stays below 0.2 until discord.py supports it (see `docs/dave-protocol.md`). davey 0.1.7 has no Python 3.15 wheel for linux/arm64, so uv builds it there with Rust from the devcontainer, and Bazel builds it from the sdist on every platform (`third_party/davey`). After a davey update, copy the sdist's new URL and hash from `uv.lock` to `MODULE.bazel`; `//third_party/davey:pin_test` reminds you
+- The Wolfi packages of the image and the devcontainer are listed in `tools/images/python/apko.yaml` and `.devcontainer/apko.yaml`. `tools/ci/refresh-wolfi-locks.sh` updates their locks; a workflow does so weekly and opens a pull request, on which somebody has to press "Approve workflows to run"
 
 ### Devcontainer
 
@@ -26,11 +36,16 @@ Tests use in-memory SQLite and don't require any external database.
 
 ### Running the Server
 
-Always use `./dev` to launch the server (Docker-based, uses `--network host`).
+Always use `./dev` to launch the server (in the devcontainer, which uses the host's network).
 
 ### Common Commands (via justfile)
 
 - `just` - run all checks (lint, format, types, vulture)
+- `just ci` - what CI runs: `bazel test //...`
+- `just image` - build the production image and load it as `frizzle-phone:dev`
+- `just smoke-image` - build that image and check its native parts
+- `just e2e` - call that image end to end, against a fake Discord (`e2e/run`)
+- `just e2e-check` - lint, type-check and unit-test `e2e/` itself
 - `just test` - run tests
 - `just testq` - run tests quick (`-qx --tb=line`)
 - `just coverage` - run tests with HTML coverage report
@@ -43,14 +58,18 @@ Always use `./dev` to launch the server (Docker-based, uses `--network host`).
 
 ### CI Checks (all must pass)
 
-1. `uv run ruff check .` - lint
-2. `uv run ruff format --check .` - format check
-3. `uv run ty check` - type check
-4. `uv run vulture` - dead code detection
-5. `uv run pytest` - tests with coverage
-6. Packaging test - builds wheel, installs in fresh venv, verifies imports/resources/console script
-7. Docker smoke test - builds production image, starts container, runs web + SIP checks
-8. CodeQL security scanning — `github-advanced-security[bot]` review comments block merge and must be resolved
+1. `verify` - `bazel test //...`: ruff check, ruff format, ty, vulture, pytest with coverage, the packaging test and davey's own tests; then `e2e/check`, the same for `e2e/`
+2. `packaging` - `uv run scripts/packaging_test.py`: builds the wheel, installs it in a fresh venv, verifies imports/resources/console script
+3. `build` - `bazel test //...` on arm64, which production runs on, and the production image for both platforms
+4. `smoke-test` - on both platforms, with the image that `publish` pushes: `tools/ci/smoke-image.sh` (native parts, user, signals, web + SIP on the host's network), then `e2e/run` (real calls, against a fake Discord)
+5. CodeQL security scanning — `github-advanced-security[bot]` review comments block merge and must be resolved
+
+### Does it work? Without calling yourself
+
+- Before a deploy: `just image && just e2e`, or `e2e/run <image> [--baseline <deployed image>]`. Needs docker or podman, no secrets; 4 minutes. A changed behaviour that breaks a scenario is a finding: don't loosen the scenario
+- After a deploy: `e2e/verify-live --expect-sha "$(git rev-parse origin/main)" --wait 30`, on the phones' network. It waits for the rollout and makes one real 1-second call to the beeps; ask before you run it. `e2e/verify-live.local.env` says where the deployment is
+- Not covered: a voice connection to the real Discord (only with `verify-live --voice EXT`, which joins that channel), the real Cisco phone, and slow failures after more than a minute or two
+- Never POST to `/extensions` of the live app: it replaces every extension
 
 ### Logs
 

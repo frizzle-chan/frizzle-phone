@@ -8,8 +8,11 @@ import pytest
 from frizzle_phone.phone_cog import PhoneCog
 
 
-def _make_cog() -> tuple[PhoneCog, MagicMock, MagicMock]:
+def _make_cog(
+    voice_clients: list[MagicMock] | None = None,
+) -> tuple[PhoneCog, MagicMock, MagicMock]:
     bot = MagicMock()
+    bot.voice_clients = voice_clients or []
     bot.user = MagicMock(id=123)
     hangup = MagicMock()
     call_state = MagicMock()
@@ -64,7 +67,6 @@ async def test_voice_state_update_ignores_other_users():
 async def test_reconcile_detects_orphaned_call():
     """Reconcile sends BYE for a bridged call with no matching voice_client."""
     cog, hangup, call_state = _make_cog()
-    cog.bot.voice_clients = []  # type: ignore[assignment]
     call_state.get_bridged_calls.return_value = [(1, 2)]
 
     await cog._reconcile_loop.coro(cog)
@@ -75,9 +77,7 @@ async def test_reconcile_detects_orphaned_call():
 @pytest.mark.asyncio
 async def test_reconcile_no_false_positives():
     """Reconcile does not hang up when bot is in the correct voice channel."""
-    cog, hangup, call_state = _make_cog()
-
-    cog.bot.voice_clients = [_make_voice_client(1, 2)]  # type: ignore[assignment]
+    cog, hangup, call_state = _make_cog([_make_voice_client(1, 2)])
     call_state.get_bridged_calls.return_value = [(1, 2)]
 
     await cog._reconcile_loop.coro(cog)
@@ -88,9 +88,7 @@ async def test_reconcile_no_false_positives():
 @pytest.mark.asyncio
 async def test_reconcile_multiple_calls_only_orphans_get_bye():
     """Only orphaned calls get BYE; connected calls are left alone."""
-    cog, hangup, call_state = _make_cog()
-
-    cog.bot.voice_clients = [_make_voice_client(1, 2)]  # type: ignore[assignment]
+    cog, hangup, call_state = _make_cog([_make_voice_client(1, 2)])
 
     # Two bridged calls: one connected, one orphaned
     call_state.get_bridged_calls.return_value = [(1, 2), (3, 4)]

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    import discord
     import numpy as np
 
 
@@ -12,7 +13,7 @@ if TYPE_CHECKING:
 class BridgeableVoiceClient(Protocol):
     """Interface for voice clients used by BridgeManager and SipServer."""
 
-    def play(self, source: object) -> None: ...
+    def play(self, source: discord.AudioSource) -> None: ...
     def start_listening(self) -> None: ...
     def stop(self) -> None: ...
     def stop_listening(self) -> None: ...

@@ -203,5 +203,11 @@ frizzle-phone.pid
 # SQLite database
 frizzle-phone.db*
 
+# Bazel settings of one person
+user.bazelrc
+
+# How e2e/verify-live reaches the deployment
+*.local.env
+
 # Git worktrees
 .worktrees/

@@ -3,9 +3,10 @@ services:
   app:
     build:
       context: ..
-      dockerfile: Dockerfile
-      target: devcontainer
+      dockerfile: .devcontainer/Dockerfile
     command: sleep infinity
+    # Reaps processes left behind, such as Bazel's servers
+    init: true
     network_mode: host
     volumes:
       - ..:/app:cached

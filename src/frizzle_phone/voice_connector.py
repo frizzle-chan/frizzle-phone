@@ -33,4 +33,4 @@ class DiscordVoiceConnector:
             channel.connect(cls=VoiceRecvClient),
             timeout=10.0,
         )
-        return vc  # type: ignore[invalid-return-type]  # VoiceRecvClient satisfies BridgeableVoiceClient
+        return vc

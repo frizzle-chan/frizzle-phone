@@ -1,0 +1,35 @@
+# The devcontainer's packages (Wolfi). Not an image of its own: the Dockerfile
+# installs the versions in apko.lock.json, which tools/ci/refresh-wolfi-locks.sh
+# keeps at least 24 hours old, like the production image's.
+contents:
+  keyring:
+    - https://packages.wolfi.dev/os/wolfi-signing.rsa.pub
+  repositories:
+    - https://packages.wolfi.dev/os
+  packages:
+    - bash
+    - ca-certificates-bundle
+    - coreutils
+    - curl
+    - gcc # links davey in `uv sync`
+    - git
+    - glibc-dev
+    - glibc-locale-en
+    - jq
+    - just
+    - less
+    - libstdc++
+    - openssh-client
+    - opus
+    - posix-libc-utils
+    - procps
+    - ripgrep
+    - rust-1.100 # davey has no wheel for Python 3.15 on linux/arm64
+    - tmux
+    - tzdata
+    - vim
+    - zsh
+
+archs:
+  - arm64
+  - amd64

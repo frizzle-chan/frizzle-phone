@@ -1,0 +1,191 @@
+load("@aspect_rules_py//py:defs.bzl", "py_image_layer", "py_library", "py_test")
+load("@aspect_rules_py//py/unstable:defs.bzl", "py_venv_binary")
+load("//tools/bazel:image.bzl", "app_image")
+load("//tools/bazel:python_tool.bzl", "python_tool_test")
+
+exports_files([
+    "MODULE.bazel",
+    "pyproject.toml",
+    "uv.lock",
+])
+
+py_library(
+    name = "frizzle_phone",
+    srcs = glob(["src/**/*.py"]),
+    data = glob([
+        "src/frizzle_phone/migrations/**",
+        "src/frizzle_phone/templates/**",
+    ]),
+    imports = ["src"],
+    deps = [
+        "@pypi//aiohttp",
+        "@pypi//aiohttp_jinja2",
+        "@pypi//aiosqlite",
+        "@pypi//davey",
+        "@pypi//discord_py",
+        "@pypi//jinja2",
+        "@pypi//numpy",
+        "@pypi//prometheus_client",
+        "@pypi//pynacl",
+        "@pypi//python_dotenv",
+        "@pypi//soxr",
+    ],
+)
+
+# Does what the console script `frizzle-phone` does.
+py_venv_binary(
+    name = "frizzle-phone",
+    srcs = ["//tools/bazel:frizzle_phone_main.py"],
+    main = "//tools/bazel:frizzle_phone_main.py",
+    venv = "runtime",
+    deps = [":frizzle_phone"],
+)
+
+# --- The image: ghcr.io/frizzle-chan/frizzle-phone ---
+
+py_image_layer(
+    name = "layers",
+    binary = ":frizzle-phone",
+    root = "/app/",
+    tags = ["manual"],  # built for Linux through :image
+)
+
+app_image(
+    name = "image",
+    base = "//tools/images/python:base",
+    cmd = ["frizzle-phone"],
+    env = {
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "en_US.UTF-8",
+        # `python` is the app's own, with its packages; /app has `frizzle-phone`.
+        "PATH": "/app/frizzle-phone.runfiles/_main/.frizzle-phone/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/app",
+        "PYTHONFAULTHANDLER": "1",
+        "PYTHONHASHSEED": "random",
+        "PYTHONUNBUFFERED": "1",
+    },
+    repository = "ghcr.io/frizzle-chan/frizzle-phone",
+    source = "https://github.com/frizzle-chan/frizzle-phone",
+    tars = [":layers"],
+    user = "1000:1000",
+    workdir = "/app",
+    # Where the cluster mounts the volume with the database.
+    writable_dirs = ["/app/data"],
+)
+
+# --- Tests: `bazel test //...` ---
+
+py_test(
+    name = "pytest",
+    srcs = glob(["tests/**/*.py"]),
+    data = ["pyproject.toml"] + glob([
+        "tests/fixtures/**",
+        "tests/test_audio_golden/**",
+        "tests/test_e2e_bridge/**",
+    ]),
+    pytest_main = True,
+    # Real-time audio: other work on the machine at the same time makes it late.
+    tags = ["exclusive-if-local"],
+    venv = "dev",
+    deps = [
+        ":frizzle_phone",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_cov",
+        "@pypi//pytest_regressions",
+    ],
+)
+
+filegroup(
+    name = "python_files",
+    srcs = glob([
+        "scripts/*.py",
+        "src/**/*.py",
+        "tests/**/*.py",
+    ]) + [
+        "//third_party/davey:python_files",
+        "//tools:python_files",
+    ],
+)
+
+# The wheel that `uv build` makes, in an environment of its own.
+py_test(
+    name = "packaging_test",
+    size = "small",
+    srcs = ["scripts/packaging_test.py"],
+    data = [
+        "LICENSE",
+        "README.md",
+        "pyproject.toml",
+    ],
+    venv = "dev",
+    deps = [
+        ":frizzle_phone",
+        "@pypi//hatchling",
+        "@pypi//packaging",
+        "@pypi//pip",
+    ],
+)
+
+# Ruff also formats the Python in these.
+filegroup(
+    name = "markdown_files",
+    srcs = glob([
+        "*.md",
+        ".claude/**/*.md",
+        "docs/**/*.md",
+        "src/**/*.md",
+    ]),
+)
+
+python_tool_test(
+    name = "ruff_check_test",
+    srcs = [
+        "pyproject.toml",
+        ":python_files",
+    ],
+    args = ["check", "--no-cache"],
+    module = "ruff",
+    pass_srcs = True,
+    deps = ["@pypi//ruff"],
+)
+
+python_tool_test(
+    name = "ruff_format_test",
+    srcs = [
+        ":markdown_files",
+        ":python_files",
+    ],
+    args = ["format", "--diff", "--no-cache"],
+    config = ["pyproject.toml"],
+    module = "ruff",
+    pass_srcs = True,
+    deps = ["@pypi//ruff"],
+)
+
+python_tool_test(
+    name = "ty_test",
+    srcs = [":python_files"],
+    args = ["check"],
+    config = ["pyproject.toml"],
+    module = "ty",
+    pass_srcs = True,
+    deps = [
+        ":frizzle_phone",
+        "@pypi//packaging",
+        "@pypi//pytest",
+        "@pypi//pytest_asyncio",
+        "@pypi//pytest_regressions",
+        "@pypi//ty",
+    ],
+)
+
+python_tool_test(
+    name = "vulture_test",
+    srcs = [":python_files"],
+    config = [
+        "pyproject.toml",
+        "vulture_whitelist.py",
+    ],
+    module = "vulture",
+    deps = ["@pypi//vulture"],
+)

@@ -1,0 +1,8 @@
+filegroup(
+    name = "python_files",
+    srcs = glob(["ci/*.py"]) + [
+        "//tools/bazel:frizzle_phone_main.py",
+        "//tools/bazel:run_module.py",
+    ],
+    visibility = ["//visibility:public"],
+)

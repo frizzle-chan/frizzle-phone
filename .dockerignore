@@ -1,7 +1,0 @@
-*
-
-!pyproject.toml
-!uv.lock
-!src/
-!src/**
-!README.md

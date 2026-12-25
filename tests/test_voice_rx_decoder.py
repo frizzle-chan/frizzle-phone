@@ -2,6 +2,7 @@
 """Tests for discord_voice_rx decoder: jitter buffer and decoder thread."""
 
 import time
+from typing import Any
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -16,7 +17,7 @@ from frizzle_phone.discord_voice_rx.stats import VoiceRecvStats
 
 class TestJitterBuffer:
     def _make_packet(self, ssrc: int = 1, seq: int = 0, ts: int = 0):
-        pkt = MagicMock()
+        pkt: Any = MagicMock()
         pkt.ssrc = ssrc
         pkt.sequence = seq
         pkt.timestamp = ts

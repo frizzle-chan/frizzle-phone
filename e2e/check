@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Check these tests themselves: lint, types, and unit tests. Needs only uv.
+set -euo pipefail
+cd "$(dirname "$0")"
+run() { uv run --locked -- "$@"; }
+run ruff check .
+run ruff format --check .
+run ty check
+run pytest -q test_*.py
